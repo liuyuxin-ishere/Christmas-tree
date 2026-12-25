@@ -30,6 +30,7 @@ if (!renderer) {
   const hud = createHud();
   const perf = createPerf(scene);
   let themeName = "rose";
+  document.body.dataset.theme = themeName;
   let yaw = 0.08, pitch = -0.02, dist = 15.8;
   let dragging = false, lastX = 0, lastY = 0;
   let startTime = performance.now();
@@ -130,6 +131,7 @@ if (!renderer) {
   document.querySelectorAll("[data-theme]").forEach((btn) => {
     btn.addEventListener("click", () => {
       themeName = btn.dataset.theme;
+      document.body.dataset.theme = themeName;
       document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("active", b === btn));
     });
   });

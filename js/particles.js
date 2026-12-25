@@ -8,7 +8,7 @@ export function createParticles(quality = {}) {
   const particles = [];
   const addParticle = (p) => particles.push(p);
   const mobile = !!quality.mobile;
-  const treeCount = mobile ? 56000 : 120000;
+  const treeCount = mobile ? 26000 : 88000;
   const ribbonCount = mobile ? 2800 : 9200;
   const goldCount = mobile ? 2400 : 5200;
   const vortexCount = mobile ? 1400 : 3600;
