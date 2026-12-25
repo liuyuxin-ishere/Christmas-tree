@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!--
+  功能：圣诞树页面入口。只保留画布、代码流、祝福文字和控制按钮，样式与动画分别交给 CSS 和 JS 模块。
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>炫彩粒子圣诞树</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css?v=2" />
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <div class="perf" id="perf" hidden>FPS --</div>
+    <div class="code" id="code"></div>
+    <div class="wish" id="wish">
+      <h1>Merry Christmas</h1>
+      <div class="to">致 亲爱的你</div>
+      <p>把今晚的星光装进一场雪，<br />等你抬头，就落在你眼前。</p>
+      <p>圣诞快乐，愿你所愿皆如愿。</p>
+    </div>
+    <div class="hint">拖动旋转 · 滚轮缩放 · 点击重播开场</div>
+    <div class="debug-bar" id="debugBar" hidden>
+      <button data-stage="vortex">粒子漩涡</button>
+      <button data-stage="collapse">坍缩</button>
+      <button data-stage="burst">炸开</button>
+      <button data-stage="gather">重聚</button>
+      <button data-stage="ribbon">光带</button>
+      <button data-stage="top">树顶装饰</button>
+    </div>
+    <div class="debug-bar ease-bar" id="easeBar" hidden>
+      <button data-ease="decay">衰减</button>
+      <button data-ease="decay2" class="active">二次衰减</button>
+      <button data-ease="linear">线性加快</button>
+      <button data-ease="accel2">二次加快</button>
+      <button data-ease="smooth">平滑</button>
+      <button data-ease="slowfastslow">慢快慢</button>
+    </div>
+    <div class="bar">
+      <button data-theme="ice">冰蓝</button>
+      <button data-theme="rose" class="active">玫瑰</button>
+      <button data-theme="chroma">炫彩</button>
+      <button id="debugToggle">调试</button>
+      <button id="replay">重播</button>
+    </div>
+  </div>
+  <script type="module" src="./js/main.js?v=2"></script>
+</body>
+</html>
