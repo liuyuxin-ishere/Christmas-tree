@@ -192,7 +192,7 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     const bloomDiv = mobile ? 4 : 2;
     brightFBO = makeFBO(gl, Math.max(1, Math.floor(width / bloomDiv)), Math.max(1, Math.floor(height / bloomDiv)), false);
     blurFBO = makeFBO(gl, Math.max(1, Math.floor(width / bloomDiv)), Math.max(1, Math.floor(height / bloomDiv)), false);
-    reflectFBO = makeFBO(gl, Math.max(1, Math.floor(width / 4)), Math.max(1, Math.floor(height / 4)), false);
+    reflectFBO = makeFBO(gl, Math.max(1, Math.floor(width / 4)), Math.max(1, Math.floor(height / 4)), true);
   }
 
   function upload() {
@@ -227,7 +227,7 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  function drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist) {
+  function drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, occludeOnly) {
     gl.useProgram(ptProg);
     gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, "uProj"), false, proj);
     gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, "uView"), false, view);
@@ -248,6 +248,7 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     gl.uniform1f(gl.getUniformLocation(ptProg, "uTheme"), themeName === "ice" ? 0 : themeName === "chroma" ? 2 : 1);
     gl.uniform1f(gl.getUniformLocation(ptProg, "uFarCut"), (camDist || 16) + 8.0);
     gl.uniform1f(gl.getUniformLocation(ptProg, "uRibbonEase"), state.ribbonEase ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(ptProg, "uOccludeOnly"), occludeOnly ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, starTex);
     gl.uniform1i(gl.getUniformLocation(ptProg, "uStar"), 0);
@@ -255,17 +256,39 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     gl.drawArrays(gl.POINTS, 0, scene.N);
   }
 
-  function drawRibbon(proj, view, reflect, state, themeName) {
+  function drawRibbon(proj, view, reflect, state, themeName, occluded) {
     if (state.ribbon < 0.01) return;
     gl.useProgram(ribbonProg);
     gl.uniformMatrix4fv(gl.getUniformLocation(ribbonProg, "uProj"), false, proj);
     gl.uniformMatrix4fv(gl.getUniformLocation(ribbonProg, "uView"), false, view);
     gl.uniform1f(gl.getUniformLocation(ribbonProg, "uReflect"), reflect ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(ribbonProg, "uGrow"), state.ribbon);
+    gl.uniform1f(gl.getUniformLocation(ribbonProg, "uOccluded"), occluded ? 1 : 0);
     const col = themeName === "ice" ? [0.93, 1.0, 1.0] : themeName === "chroma" ? [1.0, 0.84, 0.45] : [1.0, 0.84, 0.99];
     gl.uniform3fv(gl.getUniformLocation(ribbonProg, "uCol"), col);
     gl.bindVertexArray(ribbonVao);
     gl.drawElements(gl.TRIANGLES, ribbon.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function drawSceneObjects(proj, view, reflect, time, state, themeName, idleSpin, camDist) {
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LEQUAL);
+    gl.colorMask(false, false, false, false);
+    drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, true);
+    gl.colorMask(true, true, true, true);
+    gl.disable(gl.DEPTH_TEST);
+    drawFeathers(proj, view, reflect);
+    drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, false);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.depthFunc(gl.GREATER);
+    drawRibbon(proj, view, reflect, state, themeName, true);
+    gl.depthFunc(gl.LEQUAL);
+    drawRibbon(proj, view, reflect, state, themeName, false);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.disable(gl.DEPTH_TEST);
   }
 
   function drawFeathers(proj, view, reflect) {
@@ -301,12 +324,10 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    drawFeathers(proj, view, true);
-    drawRibbon(proj, view, true, state, themeName);
-    drawParticles(proj, view, true, time, state, themeName, idleSpin, camDist);
+    drawSceneObjects(proj, view, true, time, state, themeName, idleSpin, camDist);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fbo);
     gl.viewport(0, 0, width, height);
@@ -320,12 +341,7 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     blit(reflectFBO, sceneFBO, 3, 0, 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    drawFeathers(proj, view, false);
-    drawRibbon(proj, view, false, state, themeName);
-    gl.disable(gl.DEPTH_TEST);
-    drawParticles(proj, view, false, time, state, themeName, idleSpin, camDist);
+    drawSceneObjects(proj, view, false, time, state, themeName, idleSpin, camDist);
 
     blit(sceneFBO, brightFBO, 0, 0, 0);
     blit(brightFBO, blurFBO, 1, 1.6 / brightFBO.w, 1.6 / brightFBO.h);

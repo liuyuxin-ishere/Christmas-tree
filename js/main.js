@@ -10,6 +10,7 @@ import { createRenderer } from "./renderer.js";
 import { createRibbonMesh } from "./ribbon.js";
 import { debugTimeline, timeline } from "./timeline.js";
 import { createHud } from "./hud.js";
+import { createAudio } from "./audio.js";
 
 const canvas = document.getElementById("c");
 const mobile = innerWidth < 760 || (/iPhone|iPad|Android/i.test(navigator.userAgent) && innerWidth < 1100);
@@ -29,6 +30,7 @@ if (!renderer) {
 } else {
   const hud = createHud();
   const perf = createPerf(scene);
+  const audio = createAudio();
   let themeName = "rose";
   document.body.dataset.theme = themeName;
   let yaw = 0.08, pitch = -0.02, dist = 15.8;
@@ -54,6 +56,7 @@ if (!renderer) {
     renderer.updateRibbon(time, state, idleSpin);
     renderer.upload();
     hud.update(state);
+    audio.update(state);
     if (!document.getElementById("perf").hidden) perf.update(now);
 
     const { width, height } = renderer.getSize();
@@ -70,6 +73,7 @@ if (!renderer) {
   }
 
   canvas.addEventListener("pointerdown", (e) => {
+    audio.unlock();
     dragging = true; lastX = e.clientX; lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
   });
@@ -89,6 +93,7 @@ if (!renderer) {
     startTime = performance.now();
     idleSpin = 0;
     hud.reset();
+    audio.reset();
     document.getElementById("easeBar").hidden = true;
     document.querySelectorAll("[data-stage]").forEach((b) => b.classList.remove("active"));
   }
@@ -112,6 +117,7 @@ if (!renderer) {
       debugStart = performance.now();
       idleSpin = 0;
       hud.reset();
+      audio.reset();
       document.getElementById("easeBar").hidden = debugStage !== "ribbon";
       document.querySelectorAll("[data-stage]").forEach((b) => b.classList.toggle("active", b === btn));
     });
@@ -123,10 +129,30 @@ if (!renderer) {
       debugStart = performance.now();
       idleSpin = 0;
       hud.reset();
+      audio.reset();
       document.getElementById("easeBar").hidden = false;
       document.querySelectorAll("[data-ease]").forEach((b) => b.classList.toggle("active", b === btn));
       document.querySelectorAll("[data-stage]").forEach((b) => b.classList.toggle("active", b.dataset.stage === "ribbon"));
     });
+  });
+  const unlockAudio = () => audio.unlock();
+  addEventListener("touchstart", unlockAudio, { passive: true });
+  addEventListener("pointerdown", unlockAudio);
+  let musicArmed = false;
+  document.getElementById("musicToggle").addEventListener("click", () => {
+    const btn = document.getElementById("musicToggle");
+    audio.unlock();
+    if (!musicArmed) {
+      musicArmed = true;
+      audio.setEnabled(true);
+      btn.textContent = "音乐开";
+      btn.classList.add("active");
+      return;
+    }
+    const next = !audio.isEnabled();
+    audio.setEnabled(next);
+    btn.textContent = next ? "音乐开" : "音乐关";
+    btn.classList.toggle("active", next);
   });
   document.querySelectorAll("[data-theme]").forEach((btn) => {
     btn.addEventListener("click", () => {

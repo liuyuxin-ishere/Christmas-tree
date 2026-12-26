@@ -267,9 +267,11 @@ export const PARTICLE_VS = `#version 300 es
       if (kind > 12.5) s = size0 * (0.9 + 0.16 * sin(uTime * 2.4 + seed * 8.0));
       if (kind > 3.5 && kind < 4.5) {
         float pulse = 0.55 + 0.45 * (0.5 + 0.5 * sin(uTime * 7.2 + hue * 8.0));
-        s = size0 * (0.86 + pulse * 0.28);
-        float forming = uRibbon > 0.02 && uRibbon < 0.995 ? 1.0 : 0.0;
-        a = forming > 0.5 ? min(1.0, 0.34 + pulse * 0.12) : 0.0;
+        float appear = smoothstep(0.0, 0.20, uRibbon);
+        float disappear = 1.0 - smoothstep(0.97, 1.0, uRibbon);
+        float headScale = appear * disappear;
+        s = size0 * (0.86 + pulse * 0.28) * headScale;
+        a = headScale > 0.01 ? min(1.0, 0.34 + pulse * 0.12) * headScale : 0.0;
       } else if (kind > 4.5 && kind < 5.5) {
         float breath = 0.5 + 0.5 * sin(uTime * 1.7 + hue * 8.4);
         s = 0.8 * (0.94 + breath * 0.12);
@@ -341,7 +343,7 @@ export const PARTICLE_VS = `#version 300 es
     float tip = kind < 1.5 ? max(0.46, 1.0 - aHome.y / 6.55 * 0.46) : 1.0;
     float boost = kind > 3.5 && kind < 4.5 ? 0.78 : kind > 4.5 && kind < 5.5 ? 1.02 : kind > 12.5 ? 1.02 : kind > 6.5 && kind < 7.5 ? 0.82 : kind > 11.5 && kind < 12.5 ? 1.18 : kind > 1.5 && kind < 2.5 ? 1.2 : kind > 5.5 && kind < 6.5 ? 1.22 : 1.0;
     float cap = kind > 3.5 && kind < 4.5 ? 0.92 : 1.06;
-    vCol = min(vec3(cap), col * twinkle * boost * tip) * (uReflect > 0.5 ? 0.94 : 1.0);
+    vCol = min(vec3(cap), col * twinkle * boost * tip) * (uReflect > 0.5 ? 0.94 : 1.0) * 0.8;
     vKind = kind > 4.5 && kind < 5.5 ? 5.0 : kind > 3.5 && kind < 4.5 ? 4.0 : kind > 1.5 && kind < 2.5 ? 2.0 : 1.0;
     vAlpha = a * (uReflect > 0.5 ? 0.9 : 1.0);
     if (kind < 1.5) s = s * (0.7 + 0.3 * (1.0 - aHome.y / 6.55));
@@ -357,9 +359,14 @@ export const PARTICLE_FS = `#version 300 es
   in float vKind;
   in float vAlpha;
   uniform sampler2D uStar;
+  uniform float uOccludeOnly;
   out vec4 frag;
   void main() {
     if (vAlpha < 0.01) discard;
+    if (uOccludeOnly > 0.5) {
+      bool treeBody = vKind < 1.5 || (vKind > 4.5 && vKind < 6.5) || vKind > 12.5;
+      if (!treeBody) discard;
+    }
     vec2 uv = gl_PointCoord * 2.0 - 1.0;
     float alpha;
     if (vKind > 3.5) {
@@ -383,6 +390,7 @@ export const PARTICLE_FS = `#version 300 es
       alpha = glow * vAlpha;
       frag = vec4((vCol * (0.74 + glow * 0.72) + vCol * core * 0.88) * vAlpha, alpha);
     }
+    if (uOccludeOnly > 0.5 && alpha < 0.16) discard;
   }
 `;
 
@@ -417,6 +425,7 @@ export const RIBBON_FS = `#version 300 es
   in float vAlpha;
   uniform vec3 uCol;
   uniform float uGrow;
+  uniform float uOccluded;
   out vec4 frag;
   void main() {
     if (vUv.x > uGrow + 0.002 || vAlpha < 0.02) discard;
@@ -429,6 +438,10 @@ export const RIBBON_FS = `#version 300 es
     float glow = 0.55 + 0.45 * edge;
     vec3 col = uCol * ndotl * silk * glow * 1.02 + vec3(1.0) * edge * 0.12;
     float alpha = vAlpha * edge * ground * (0.63 + 0.48 * uGrow);
+    if (uOccluded > 0.5) {
+      col *= 0.38;
+      alpha *= 0.28;
+    }
     frag = vec4(col, alpha);
   }
 `;

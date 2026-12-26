@@ -12,9 +12,10 @@ export function createParticles(quality = {}) {
   const ribbonCount = mobile ? 2800 : 9200;
   const goldCount = mobile ? 2400 : 5200;
   const vortexCount = mobile ? 1400 : 3600;
+  const coneLayer = () => 1 - Math.sqrt(1 - Math.random());
 
   for (let i = 0; i < treeCount; i++) {
-    const layer = Math.pow(Math.random(), 0.62);
+    const layer = coneLayer();
     const y = layer * TREE_H;
     const cone = (1 - layer) * TREE_R;
     const jag = 0.82 + 0.18 * Math.sin(layer * 26 + i * 0.17);
@@ -154,7 +155,7 @@ export function createParticles(quality = {}) {
       seed: Math.random(),
       hue: Math.random()
     });
-    const layer = Math.pow(Math.random(), 0.66);
+    const layer = coneLayer();
     const y = layer * TREE_H;
     const cone = (1 - layer) * TREE_R * 0.94;
     const r = (0.55 + Math.random() * 0.45) * cone;
@@ -576,9 +577,11 @@ export function updateParticles(scene, time, state, themeName, idleSpin) {
       }
       if (p.kind === "ribbonHead") {
         const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(time * 7.2 + p.hue * 8));
-        s = p.size * (0.86 + pulse * 0.28);
-        const forming = state.ribbon > 0.02 && state.ribbon < 0.995;
-        a = forming ? Math.min(1, 0.34 + pulse * 0.12) : 0;
+        const appear = Math.max(0, Math.min(1, state.ribbon / 0.20));
+        const disappear = 1 - Math.max(0, Math.min(1, (state.ribbon - 0.97) / 0.03));
+        const headScale = appear * appear * (3 - 2 * appear) * (disappear * disappear * (3 - 2 * disappear));
+        s = p.size * (0.86 + pulse * 0.28) * headScale;
+        a = headScale > 0.01 ? Math.min(1, 0.34 + pulse * 0.12) * headScale : 0;
       } else if (p.kind === "glow") {
         const breath = 0.5 + 0.5 * Math.sin(time * 1.7 + p.hue * 8.4);
         s = 0.8 * (0.94 + breath * 0.12);
@@ -603,9 +606,9 @@ export function updateParticles(scene, time, state, themeName, idleSpin) {
     const tip = p.kind === "tree" ? Math.max(0.46, 1 - p.ty / TREE_H * 0.46) : 1;
     const boost = p.kind === "ribbonHead" ? 0.78 : p.kind === "glow" ? 1.02 : p.kind === "ornament" ? 1.02 : p.kind === "top" ? 0.82 : p.kind === "core" ? 1.18 : p.kind === "ribbon" ? 1.2 : p.kind === "gold" ? 1.22 : 1.0;
     const cap = p.kind === "ribbonHead" ? 0.92 : 1.06;
-    col[i * 3] = Math.min(cap, c[0] * twinkle * boost * tip);
-    col[i * 3 + 1] = Math.min(cap, c[1] * twinkle * boost * tip);
-    col[i * 3 + 2] = Math.min(cap, c[2] * twinkle * boost * tip);
+    col[i * 3] = Math.min(cap, c[0] * twinkle * boost * tip) * 0.8;
+    col[i * 3 + 1] = Math.min(cap, c[1] * twinkle * boost * tip) * 0.8;
+    col[i * 3 + 2] = Math.min(cap, c[2] * twinkle * boost * tip) * 0.8;
     siz[i] = p.kind === "tree" ? s * (0.7 + 0.3 * (1 - p.ty / TREE_H)) : s;
     alp[i] = a;
     kind[i] = p.kind === "glow" ? 5 : p.kind === "ribbonHead" ? 4 : p.kind === "ribbon" ? 2 : 1;
