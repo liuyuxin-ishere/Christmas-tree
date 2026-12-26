@@ -1,7 +1,7 @@
 /*
   功能：按开场秒数计算旋涡旋转、坍缩、爆炸、重聚、光带、爱心和祝福出现的进度。
 */
-import { sat, smooth } from "./math.js";
+import { sat, smooth } from "./math.js?v=8";
 
 export function ribbonEase(t, name = "smooth") {
   const x = sat(t);

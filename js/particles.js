@@ -1,8 +1,8 @@
 /*
   功能：生成树体、螺旋光带、爱心、地面光环、雪花和细小羽毛碎屑，并按时间轴更新它们的位置与颜色。
 */
-import { TREE_H, TREE_R, themes } from "./config.js";
-import { clamp, heartPoint, lerp, rand, starPoint, windField } from "./math.js";
+import { TREE_H, TREE_R, themes } from "./config.js?v=8";
+import { clamp, heartPoint, lerp, rand, starPoint, windField } from "./math.js?v=8";
 
 export function createParticles(quality = {}) {
   const particles = [];
@@ -75,8 +75,9 @@ export function createParticles(quality = {}) {
     });
   }
 
-  for (let i = 0; i < 2800; i++) {
-    const t = i / 2800;
+  const topStarCount = mobile ? 900 : 2800;
+  for (let i = 0; i < topStarCount; i++) {
+    const t = i / topStarCount;
     const [x, y] = starPoint(t);
     addParticle({
       kind: "top",
@@ -99,8 +100,9 @@ export function createParticles(quality = {}) {
     particles[particles.length - 1].heartY = hp[1] * 0.98;
   }
 
-  for (let i = 0; i < 900; i++) {
-    const t = i / 900;
+  const topHeartCount = mobile ? 280 : 900;
+  for (let i = 0; i < topHeartCount; i++) {
+    const t = i / topHeartCount;
     const hp = heartPoint(t * Math.PI * 2);
     const inset = 0.78 + Math.random() * 0.16;
     addParticle({
@@ -212,7 +214,8 @@ export function createParticles(quality = {}) {
     });
   }
 
-  for (let i = 0; i < 900; i++) {
+  const glintCount = mobile ? 280 : 900;
+  for (let i = 0; i < glintCount; i++) {
     const a = Math.random() * Math.PI * 2;
     const r = rand(0.4, 5.4);
     addParticle({
@@ -232,7 +235,8 @@ export function createParticles(quality = {}) {
     });
   }
 
-  for (let i = 0; i < 700; i++) {
+  const snowCount = mobile ? 220 : 700;
+  for (let i = 0; i < snowCount; i++) {
     addParticle({
       kind: "snow",
       tx: rand(-10, 10),
@@ -250,7 +254,8 @@ export function createParticles(quality = {}) {
     });
   }
 
-  for (let i = 0; i < 700; i++) {
+  const shardCount = mobile ? 180 : 700;
+  for (let i = 0; i < shardCount; i++) {
     const a = Math.random() * Math.PI * 2;
     const r = rand(0.45, 7.2);
     addParticle({

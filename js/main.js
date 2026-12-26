@@ -1,19 +1,21 @@
 /*
   功能：作为页面入口，串联粒子动画、立体羽毛、WebGL 渲染、镜头交互、主题切换和重播。
 */
-import { clamp, lookAt, perspective } from "./math.js";
-import { createParticles } from "./particles.js";
-import { createPerf } from "./perf.js";
-import { createFeathers, updateFeathers } from "./feathers.js";
-import { fallbackFeatherMesh, loadFeatherMesh } from "./gltf.js";
-import { createRenderer } from "./renderer.js";
-import { createRibbonMesh } from "./ribbon.js";
-import { debugTimeline, timeline } from "./timeline.js";
-import { createHud } from "./hud.js";
-import { createAudio } from "./audio.js";
+import { clamp, lookAt, perspective } from "./math.js?v=8";
+import { createParticles } from "./particles.js?v=8";
+import { createPerf } from "./perf.js?v=8";
+import { createFeathers, updateFeathers } from "./feathers.js?v=8";
+import { fallbackFeatherMesh, loadFeatherMesh } from "./gltf.js?v=8";
+import { createRenderer } from "./renderer.js?v=8";
+import { createRibbonMesh } from "./ribbon.js?v=8";
+import { debugTimeline, timeline } from "./timeline.js?v=8";
+import { createHud } from "./hud.js?v=8";
+import { createAudio } from "./audio.js?v=8";
+import { createQuality, feathersVisible } from "./quality.js?v=8";
 
 const canvas = document.getElementById("c");
 const mobile = innerWidth < 760 || (/iPhone|iPad|Android/i.test(navigator.userAgent) && innerWidth < 1100);
+const quality = createQuality(mobile);
 const scene = createParticles({ mobile });
 const feathers = createFeathers(mobile ? 280 : 920);
 let mesh;
@@ -23,7 +25,7 @@ try {
   mesh = fallbackFeatherMesh();
 }
 const ribbon = createRibbonMesh();
-const renderer = createRenderer(canvas, scene, feathers, mesh, ribbon, { mobile });
+const renderer = createRenderer(canvas, scene, feathers, mesh, ribbon, { mobile, quality });
 
 if (!renderer) {
   document.body.innerHTML = "<p style='padding:24px'>当前浏览器不支持 WebGL2。</p>";
@@ -40,24 +42,25 @@ if (!renderer) {
   let debugStage = null;
   let debugStart = 0;
   let debugEase = "decay2";
-  const targetFps = mobile ? 30 : 60;
+  const targetFps = quality.fps;
   const frameInterval = 1000 / targetFps;
   let lastFrame = 0;
 
   function frame(now) {
     requestAnimationFrame(frame);
+    if (document.hidden) return;
     if (now - lastFrame < frameInterval) return;
     lastFrame += frameInterval;
     if (now - lastFrame > frameInterval) lastFrame = now;
+    const workStart = performance.now();
     const time = debugStage ? (now - debugStart) / 1000 : (now - startTime) / 1000;
     const state = debugStage ? debugTimeline(debugStage, time, debugEase) : timeline(time);
     if (!debugStage && time > 16) idleSpin += 0.0025;
-    updateFeathers(feathers, time, state);
+    if (feathersVisible(state)) updateFeathers(feathers, time, state);
     renderer.updateRibbon(time, state, idleSpin);
-    renderer.upload();
+    renderer.upload(state);
     hud.update(state);
     audio.update(state);
-    if (!document.getElementById("perf").hidden) perf.update(now);
 
     const { width, height } = renderer.getSize();
     const aspect = width / height;
@@ -70,6 +73,10 @@ if (!renderer) {
     const proj = perspective(Math.PI / 4.2, aspect, 0.1, 80);
     const view = lookAt(eye, [0, 3.15, 0]);
     renderer.draw(time, state, themeName, proj, view, idleSpin, fitDist);
+    if (!document.getElementById("perf").hidden) renderer.finish();
+    const work = performance.now() - workStart;
+    if (!document.getElementById("perf").hidden) perf.update(now, work);
+    window.__christmasPerf = Object.assign(window.__christmasPerf || {}, { workMs: work, particles: scene.N });
   }
 
   canvas.addEventListener("pointerdown", (e) => {

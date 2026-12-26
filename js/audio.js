@@ -1,5 +1,5 @@
 /*
-  功能：按动画阶段播放漩涡、爆炸、聚合、丝带攀升和树顶装饰音效，并在树聚合后循环圣诞纯音乐。
+  功能：按动画阶段播放爆炸、聚合、丝带攀升和树顶装饰音效，并在树聚合后循环舒缓的圣诞纯音乐。
 */
 function makeClip(src, loop, volume) {
   const audio = new Audio(src);
@@ -15,7 +15,6 @@ function makeClip(src, loop, volume) {
 
 export function createAudio() {
   const clips = {
-    vortex: makeClip("./assets/audio/vortex.mp3", true, 0.28),
     burst: makeClip("./assets/audio/burst.mp3", false, 0.55),
     gather: makeClip("./assets/audio/gather.mp3", false, 0.48),
     ribbon: makeClip("./assets/audio/ribbon.mp3", true, 0.26),
@@ -83,10 +82,6 @@ export function createAudio() {
       if (!enabled) stopAll();
       return;
     }
-
-    const vortexOn = state.vortex > 0.2 && state.burst < 0.08 && state.gather < 0.05;
-    if (vortexOn) play(clips.vortex);
-    else stop(clips.vortex);
 
     if (state.burst > 0.18 && !burstPlayed) {
       burstPlayed = true;

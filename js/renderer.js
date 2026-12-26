@@ -12,8 +12,9 @@ import {
   RIBBON_VS,
   SKY_FS,
   SKY_VS
-} from "./shaders.js";
-import { updateRibbonMesh } from "./ribbon.js";
+} from "./shaders.js?v=8";
+import { updateRibbonMesh } from "./ribbon.js?v=8";
+import { feathersVisible, ribbonVisible } from "./quality.js?v=8";
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -34,6 +35,12 @@ function program(gl, vs, fs) {
     throw new Error(gl.getProgramInfoLog(p));
   }
   return p;
+}
+
+function locations(gl, prog, names) {
+  const map = {};
+  for (const name of names) map[name] = gl.getUniformLocation(prog, name);
+  return map;
 }
 
 function makeStarTexture(gl) {
@@ -94,9 +101,22 @@ function makeFBO(gl, w, h, depth) {
   return { fbo, tex, w, h, depthBuf };
 }
 
+function disposeFBO(gl, target) {
+  if (!target) return;
+  gl.deleteFramebuffer(target.fbo);
+  gl.deleteTexture(target.tex);
+  if (target.depthBuf) gl.deleteRenderbuffer(target.depthBuf);
+}
+
 export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = {}) {
-  const mobile = !!options.mobile;
-  const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, premultipliedAlpha: false });
+  const quality = options.quality || { mobile: !!options.mobile, aurora: true, reflection: true, bloom: true, dprCap: options.mobile ? 1 : 1.75, skyDiv: 1, bloomDiv: options.mobile ? 4 : 2, reflectDiv: 4, auroraCurtains: 3, auroraOctaves: 4, skipIdleFeathers: true, skipIdleRibbon: true };
+  const mobile = !!quality.mobile;
+  const gl = canvas.getContext("webgl2", {
+    antialias: false,
+    alpha: false,
+    premultipliedAlpha: false,
+    powerPreference: mobile ? "low-power" : "high-performance"
+  });
   if (!gl) return null;
 
   const skyProg = program(gl, SKY_VS, SKY_FS);
@@ -104,6 +124,11 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
   const featherProg = program(gl, FEATHER_VS, FEATHER_FS);
   const ribbonProg = program(gl, RIBBON_VS, RIBBON_FS);
   const quadProg = program(gl, QUAD_VS, QUAD_FS);
+  const skyU = locations(gl, skyProg, ["uRes", "uTime", "uGlow", "uVortex", "uTheme", "uMobile", "uOctaves", "uCurtains", "uTint"]);
+  const ptU = locations(gl, ptProg, ["uProj", "uView", "uDpr", "uViewH", "uPointScale", "uReflect", "uTime", "uSpin", "uVortex", "uCollapse", "uBurst", "uGather", "uRibbon", "uTop", "uIcePhase", "uBurstAge", "uTheme", "uFarCut", "uRibbonEase", "uOccludeOnly", "uStar"]);
+  const featherU = locations(gl, featherProg, ["uProj", "uView", "uReflect"]);
+  const ribbonU = locations(gl, ribbonProg, ["uProj", "uView", "uReflect", "uGrow", "uOccluded", "uCol"]);
+  const quadU = locations(gl, quadProg, ["uTex", "uBloom", "uDir", "uPass"]);
   const starTex = makeStarTexture(gl);
 
   const vao = gl.createVertexArray();
@@ -180,128 +205,153 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ribbon.indices, gl.STATIC_DRAW);
 
   let width = 0, height = 0, dpr = 1;
-  let sceneFBO, brightFBO, blurFBO, reflectFBO;
+  let sceneFBO, skyFBO, brightFBO, blurFBO, reflectFBO;
 
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, mobile ? 1.0 : 1.75);
-    width = Math.floor(innerWidth * dpr);
-    height = Math.floor(innerHeight * dpr);
+    const nextDpr = Math.min(devicePixelRatio || 1, quality.dprCap);
+    const nextW = Math.floor(innerWidth * nextDpr);
+    const nextH = Math.floor(innerHeight * nextDpr);
+    if (nextW === width && nextH === height && sceneFBO) return;
+    dpr = nextDpr;
+    width = nextW;
+    height = nextH;
     canvas.width = width;
     canvas.height = height;
+    disposeFBO(gl, sceneFBO);
+    disposeFBO(gl, skyFBO);
+    disposeFBO(gl, brightFBO);
+    disposeFBO(gl, blurFBO);
+    disposeFBO(gl, reflectFBO);
     sceneFBO = makeFBO(gl, width, height, true);
-    const bloomDiv = mobile ? 4 : 2;
-    brightFBO = makeFBO(gl, Math.max(1, Math.floor(width / bloomDiv)), Math.max(1, Math.floor(height / bloomDiv)), false);
-    blurFBO = makeFBO(gl, Math.max(1, Math.floor(width / bloomDiv)), Math.max(1, Math.floor(height / bloomDiv)), false);
-    reflectFBO = makeFBO(gl, Math.max(1, Math.floor(width / 4)), Math.max(1, Math.floor(height / 4)), true);
+    skyFBO = quality.skyDiv > 1
+      ? makeFBO(gl, Math.max(1, Math.floor(width / quality.skyDiv)), Math.max(1, Math.floor(height / quality.skyDiv)), false)
+      : null;
+    brightFBO = makeFBO(gl, Math.max(1, Math.floor(width / quality.bloomDiv)), Math.max(1, Math.floor(height / quality.bloomDiv)), false);
+    blurFBO = makeFBO(gl, Math.max(1, Math.floor(width / quality.bloomDiv)), Math.max(1, Math.floor(height / quality.bloomDiv)), false);
+    reflectFBO = makeFBO(gl, Math.max(1, Math.floor(width / quality.reflectDiv)), Math.max(1, Math.floor(height / quality.reflectDiv)), true);
   }
 
-  function upload() {
-    gl.bindBuffer(gl.ARRAY_BUFFER, instPos);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.pos);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instRot);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.rot);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instScale);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.scale);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instCol);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.col);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instAlp);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.alp);
-    gl.bindBuffer(gl.ARRAY_BUFFER, ribbonPos);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, ribbon.positions);
-    gl.bindBuffer(gl.ARRAY_BUFFER, ribbonNrm);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, ribbon.normals);
+  function upload(state) {
+    if (!quality.skipIdleFeathers || feathersVisible(state)) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, instPos);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.pos);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instRot);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.rot);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instScale);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.scale);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instCol);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.col);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instAlp);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, feathers.alp);
+    }
+    if (!quality.skipIdleRibbon || ribbonVisible(state)) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, ribbonPos);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, ribbon.positions);
+      gl.bindBuffer(gl.ARRAY_BUFFER, ribbonNrm);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, ribbon.normals);
+    }
   }
 
-  function drawSky(time, state, themeName) {
+  function drawSky(time, state, themeName, resW, resH) {
     gl.useProgram(skyProg);
-    gl.uniform2f(gl.getUniformLocation(skyProg, "uRes"), width, height);
-    gl.uniform1f(gl.getUniformLocation(skyProg, "uTime"), time);
-    gl.uniform1f(gl.getUniformLocation(skyProg, "uGlow"), Math.max(state.gather, state.collapse * 0.55));
-    gl.uniform1f(gl.getUniformLocation(skyProg, "uVortex"), Math.max(state.vortex, state.icePhase ? 1 : 0));
-    gl.uniform1f(gl.getUniformLocation(skyProg, "uTheme"), themeName === "ice" || state.icePhase ? 0 : themeName === "chroma" ? 2 : 1);
-    gl.uniform1f(gl.getUniformLocation(skyProg, "uMobile"), mobile ? 1 : 0);
+    gl.uniform2f(skyU.uRes, resW, resH);
+    gl.uniform1f(skyU.uTime, time);
+    gl.uniform1f(skyU.uGlow, Math.max(state.gather, state.collapse * 0.55));
+    gl.uniform1f(skyU.uVortex, Math.max(state.vortex, state.icePhase ? 1 : 0));
+    gl.uniform1f(skyU.uTheme, themeName === "ice" || state.icePhase ? 0 : themeName === "chroma" ? 2 : 1);
+    gl.uniform1f(skyU.uMobile, mobile ? 1 : 0);
+    gl.uniform1f(skyU.uOctaves, quality.auroraOctaves);
+    gl.uniform1f(skyU.uCurtains, quality.aurora ? quality.auroraCurtains : 0);
     const tint = themeName === "ice" || state.icePhase
       ? [0.55, 0.8, 1]
       : themeName === "chroma" ? [0.95, 0.72, 0.45] : [1, 0.45, 0.75];
-    gl.uniform3fv(gl.getUniformLocation(skyProg, "uTint"), tint);
+    gl.uniform3fv(skyU.uTint, tint);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   function drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, occludeOnly) {
     gl.useProgram(ptProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, "uProj"), false, proj);
-    gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, "uView"), false, view);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uDpr"), dpr);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uViewH"), height);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uPointScale"), reflect ? reflectFBO.h / Math.max(1, height) : 1);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uReflect"), reflect ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uTime"), time);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uSpin"), idleSpin + time * 0.12);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uVortex"), state.vortex);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uCollapse"), state.collapse);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uBurst"), state.burst);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uGather"), state.gather);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uRibbon"), state.ribbon);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uTop"), state.top);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uIcePhase"), state.icePhase ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uBurstAge"), state.burstAge || 0);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uTheme"), themeName === "ice" ? 0 : themeName === "chroma" ? 2 : 1);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uFarCut"), (camDist || 16) + 8.0);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uRibbonEase"), state.ribbonEase ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(ptProg, "uOccludeOnly"), occludeOnly ? 1 : 0);
+    gl.uniformMatrix4fv(ptU.uProj, false, proj);
+    gl.uniformMatrix4fv(ptU.uView, false, view);
+    gl.uniform1f(ptU.uDpr, dpr);
+    gl.uniform1f(ptU.uViewH, height);
+    gl.uniform1f(ptU.uPointScale, reflect ? reflectFBO.h / Math.max(1, height) : 1);
+    gl.uniform1f(ptU.uReflect, reflect ? 1 : 0);
+    gl.uniform1f(ptU.uTime, time);
+    gl.uniform1f(ptU.uSpin, idleSpin + time * 0.12);
+    gl.uniform1f(ptU.uVortex, state.vortex);
+    gl.uniform1f(ptU.uCollapse, state.collapse);
+    gl.uniform1f(ptU.uBurst, state.burst);
+    gl.uniform1f(ptU.uGather, state.gather);
+    gl.uniform1f(ptU.uRibbon, state.ribbon);
+    gl.uniform1f(ptU.uTop, state.top);
+    gl.uniform1f(ptU.uIcePhase, state.icePhase ? 1 : 0);
+    gl.uniform1f(ptU.uBurstAge, state.burstAge || 0);
+    gl.uniform1f(ptU.uTheme, themeName === "ice" ? 0 : themeName === "chroma" ? 2 : 1);
+    gl.uniform1f(ptU.uFarCut, (camDist || 16) + 8.0);
+    gl.uniform1f(ptU.uRibbonEase, state.ribbonEase ? 1 : 0);
+    gl.uniform1f(ptU.uOccludeOnly, occludeOnly ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, starTex);
-    gl.uniform1i(gl.getUniformLocation(ptProg, "uStar"), 0);
+    gl.uniform1i(ptU.uStar, 0);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.POINTS, 0, scene.N);
   }
 
   function drawRibbon(proj, view, reflect, state, themeName, occluded) {
-    if (state.ribbon < 0.01) return;
+    if (!ribbonVisible(state)) return;
     gl.useProgram(ribbonProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(ribbonProg, "uProj"), false, proj);
-    gl.uniformMatrix4fv(gl.getUniformLocation(ribbonProg, "uView"), false, view);
-    gl.uniform1f(gl.getUniformLocation(ribbonProg, "uReflect"), reflect ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(ribbonProg, "uGrow"), state.ribbon);
-    gl.uniform1f(gl.getUniformLocation(ribbonProg, "uOccluded"), occluded ? 1 : 0);
+    gl.uniformMatrix4fv(ribbonU.uProj, false, proj);
+    gl.uniformMatrix4fv(ribbonU.uView, false, view);
+    gl.uniform1f(ribbonU.uReflect, reflect ? 1 : 0);
+    gl.uniform1f(ribbonU.uGrow, state.ribbon);
+    gl.uniform1f(ribbonU.uOccluded, occluded ? 1 : 0);
     const col = themeName === "ice" ? [0.93, 1.0, 1.0] : themeName === "chroma" ? [1.0, 0.84, 0.45] : [1.0, 0.84, 0.99];
-    gl.uniform3fv(gl.getUniformLocation(ribbonProg, "uCol"), col);
+    gl.uniform3fv(ribbonU.uCol, col);
     gl.bindVertexArray(ribbonVao);
     gl.drawElements(gl.TRIANGLES, ribbon.count, gl.UNSIGNED_SHORT, 0);
   }
 
   function drawSceneObjects(proj, view, reflect, time, state, themeName, idleSpin, camDist) {
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.depthFunc(gl.LEQUAL);
-    gl.colorMask(false, false, false, false);
-    drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, true);
-    gl.colorMask(true, true, true, true);
+    const ribbonOn = ribbonVisible(state);
+    const occlude = ribbonOn && !reflect;
+    if (occlude) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LEQUAL);
+      gl.colorMask(false, false, false, false);
+      drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, true);
+      gl.colorMask(true, true, true, true);
+    }
     gl.disable(gl.DEPTH_TEST);
-    drawFeathers(proj, view, reflect);
+    if (!quality.skipIdleFeathers || feathersVisible(state)) drawFeathers(proj, view, reflect);
     drawParticles(proj, view, reflect, time, state, themeName, idleSpin, camDist, false);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(false);
-    gl.depthFunc(gl.GREATER);
-    drawRibbon(proj, view, reflect, state, themeName, true);
-    gl.depthFunc(gl.LEQUAL);
-    drawRibbon(proj, view, reflect, state, themeName, false);
-    gl.depthMask(true);
-    gl.depthFunc(gl.LESS);
-    gl.disable(gl.DEPTH_TEST);
+    if (ribbonOn) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      if (occlude) {
+        gl.depthFunc(gl.GREATER);
+        drawRibbon(proj, view, reflect, state, themeName, true);
+      }
+      gl.depthFunc(gl.LEQUAL);
+      drawRibbon(proj, view, reflect, state, themeName, false);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
+      gl.disable(gl.DEPTH_TEST);
+    }
   }
 
   function drawFeathers(proj, view, reflect) {
     gl.useProgram(featherProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(featherProg, "uProj"), false, proj);
-    gl.uniformMatrix4fv(gl.getUniformLocation(featherProg, "uView"), false, view);
-    gl.uniform1f(gl.getUniformLocation(featherProg, "uReflect"), reflect ? 1 : 0);
+    gl.uniformMatrix4fv(featherU.uProj, false, proj);
+    gl.uniformMatrix4fv(featherU.uView, false, view);
+    gl.uniform1f(featherU.uReflect, reflect ? 1 : 0);
     gl.bindVertexArray(featherVao);
     gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, feathers.N);
   }
 
   function blit(src, dst, pass, dirx, diry, bloomTex) {
-    if (pass > 2.5) gl.enable(gl.BLEND);
+    if (pass > 2.5 && pass < 3.5) gl.enable(gl.BLEND);
     else gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fbo : null);
@@ -309,25 +359,27 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     gl.useProgram(quadProg);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, src.tex);
-    gl.uniform1i(gl.getUniformLocation(quadProg, "uTex"), 0);
+    gl.uniform1i(quadU.uTex, 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, bloomTex || src.tex);
-    gl.uniform1i(gl.getUniformLocation(quadProg, "uBloom"), 1);
-    gl.uniform2f(gl.getUniformLocation(quadProg, "uDir"), dirx, diry);
-    gl.uniform1f(gl.getUniformLocation(quadProg, "uPass"), pass);
+    gl.uniform1i(quadU.uBloom, 1);
+    gl.uniform2f(quadU.uDir, dirx, diry);
+    gl.uniform1f(quadU.uPass, pass);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   function draw(time, state, themeName, proj, view, idleSpin, camDist) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, reflectFBO.fbo);
-    gl.viewport(0, 0, reflectFBO.w, reflectFBO.h);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    drawSceneObjects(proj, view, true, time, state, themeName, idleSpin, camDist);
+    if (quality.reflection) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, reflectFBO.fbo);
+      gl.viewport(0, 0, reflectFBO.w, reflectFBO.h);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      drawSceneObjects(proj, view, true, time, state, themeName, idleSpin, camDist);
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fbo);
     gl.viewport(0, 0, width, height);
@@ -335,17 +387,32 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     gl.disable(gl.BLEND);
     gl.clearColor(0.01, 0.015, 0.04, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    drawSky(time, state, themeName);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    blit(reflectFBO, sceneFBO, 3, 0, 0);
+    if (quality.aurora) {
+      if (skyFBO) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, skyFBO.fbo);
+        gl.viewport(0, 0, skyFBO.w, skyFBO.h);
+        drawSky(time, state, themeName, skyFBO.w, skyFBO.h);
+        blit(skyFBO, sceneFBO, 4, 0, 0);
+      } else {
+        drawSky(time, state, themeName, width, height);
+      }
+    }
+    if (quality.reflection) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      blit(reflectFBO, sceneFBO, 3, 0, 0);
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     drawSceneObjects(proj, view, false, time, state, themeName, idleSpin, camDist);
 
-    blit(sceneFBO, brightFBO, 0, 0, 0);
-    blit(brightFBO, blurFBO, 1, 1.6 / brightFBO.w, 1.6 / brightFBO.h);
-    blit(sceneFBO, null, 2, 0, 0, blurFBO.tex);
+    if (quality.bloom) {
+      blit(sceneFBO, brightFBO, 0, 0, 0);
+      blit(brightFBO, blurFBO, 1, 1.6 / brightFBO.w, 1.6 / brightFBO.h);
+      blit(sceneFBO, null, 2, 0, 0, blurFBO.tex);
+    } else {
+      blit(sceneFBO, null, 4, 0, 0);
+    }
   }
 
   addEventListener("resize", resize);
@@ -356,10 +423,14 @@ export function createRenderer(canvas, scene, feathers, mesh, ribbon, options = 
     upload,
     draw,
     updateRibbon(time, state, idleSpin) {
+      if (quality.skipIdleRibbon && !ribbonVisible(state)) return;
       updateRibbonMesh(ribbon, time, state, idleSpin);
     },
     getSize() {
       return { width, height, dpr };
+    },
+    finish() {
+      gl.finish();
     }
   };
 }

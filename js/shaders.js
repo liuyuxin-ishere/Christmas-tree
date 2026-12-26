@@ -21,6 +21,8 @@ export const SKY_FS = `#version 300 es
   uniform float uVortex;
   uniform float uTheme;
   uniform float uMobile;
+  uniform float uOctaves;
+  uniform float uCurtains;
   uniform vec3 uTint;
 
   float hash(vec2 p) {
@@ -35,7 +37,7 @@ export const SKY_FS = `#version 300 es
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
-    int oct = uMobile > 0.5 ? 3 : 4;
+    int oct = int(uOctaves + 0.5);
     for (int i = 0; i < 4; i++) {
       if (i >= oct) break;
       v += a * noise(p);
@@ -46,7 +48,7 @@ export const SKY_FS = `#version 300 es
   }
   vec3 auroraCurtains(vec2 p) {
     vec3 acc = vec3(0.0);
-    int curtains = uMobile > 0.5 ? 2 : 3;
+    int curtains = int(uCurtains + 0.5);
     vec3 low = uTheme < 0.5 ? vec3(0.22, 0.86, 0.98) : vec3(0.12, 0.94, 0.46);
     vec3 mid = uTheme < 0.5 ? vec3(0.38, 0.62, 1.0) : vec3(0.22, 0.78, 0.92);
     vec3 high = uTheme > 1.5 ? vec3(0.95, 0.42, 0.78) : uTheme > 0.5 ? vec3(0.86, 0.36, 0.74) : vec3(0.52, 0.34, 0.95);
@@ -557,10 +559,12 @@ export const QUAD_FS = `#version 300 es
       col = col / (col + vec3(1.14));
       col = pow(col, vec3(0.92));
       frag = vec4(col, 1.0);
-    } else {
+    } else if (uPass < 3.5) {
       vec4 refl = texture(uTex, vUv);
       float water = 1.0 - smoothstep(0.0, 0.28, vUv.y);
       frag = vec4(refl.rgb, refl.a * water);
+    } else {
+      frag = vec4(texture(uTex, vUv).rgb, 1.0);
     }
   }
 `;

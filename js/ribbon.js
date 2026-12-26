@@ -1,7 +1,7 @@
 /*
   功能：生成并更新缠绕树身的丝带面片，负责旋转攀升、离地衰减和展开进度。
 */
-import { TREE_H, TREE_R } from "./config.js";
+import { TREE_H, TREE_R } from "./config.js?v=8";
 
 const SEGMENTS = 240;
 const WIDTH = 0.28;

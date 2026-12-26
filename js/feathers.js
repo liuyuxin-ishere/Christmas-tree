@@ -1,7 +1,7 @@
 /*
   功能：生成银河状开场羽毛和炸开阶段的立体羽毛实例，并在坍缩阶段叠加与飘雪相同的风场。
 */
-import { rand } from "./math.js";
+import { rand } from "./math.js?v=8";
 
 function noise1(t, seed) {
   return Math.sin(t * 0.42 + seed * 12.3) * 0.64

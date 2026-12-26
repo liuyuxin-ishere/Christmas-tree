@@ -1,7 +1,7 @@
 /*
   功能：按动画进度刷新左侧代码流和右侧祝福文字的显示状态。
 */
-import { CODE_LINES } from "./config.js";
+import { CODE_LINES } from "./config.js?v=8";
 
 export function createHud() {
   const codeEl = document.getElementById("code");
